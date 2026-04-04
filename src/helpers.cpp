@@ -3,10 +3,11 @@
  */
 
 #include "app_actions.h"
+#include <time.h>
 
 void App::updateDateTimeStrings(struct tm *timeInfo)
 {
-    if (timeInfo == nullptr)
+    if (timeInfo == nullptr) // Veiligheidscheck: als timeInfo null is, kunnen we geen datum/tijd bijwerken
         return;
 
     char datetimeBuff[32];
@@ -53,7 +54,7 @@ void App::handleTouchDimmer()
         if (config.tapCountDown == 2)
         { // Double tap: Uit
             config.targetBrightness = 0;
-            config.geforceerdeSlaap = true;
+            config.forcedSleep = true;
             // config.uitgeschakeldTijdstip = millis();
             // config.systemState = SLEEP; // Direct naar slaapstatus, wacht niet op checkSleep timer
             // App::stopWiFi(); // Zorg dat WiFi direct uit gaat bij het uitzetten
@@ -61,18 +62,22 @@ void App::handleTouchDimmer()
             Serial.println("Lamp uit via double tap!");
         }
         else if (config.tapCountDown == 3)
-        {   // Triple tap: WiFi/OTA aan
+        { // Triple tap: WiFi/OTA aan
             config.otaActive = !config.otaActive;
-            if (config.otaActive) {
+            if (config.otaActive)
+            {
                 Serial.println("OTA geactiveerd via triple tap!");
+                config.systemState = OTA_START_SCHERM;
                 App::startMaintenanceMode();
-            } else {
+            }
+            else
+            {
                 Serial.println("OTA gedeactiveerd via triple tap!");
                 App::stopWiFi();
             }
 
-            config.geforceerdeSlaap = false; // Zorg dat we niet in slaap blijven hangen
-        
+            config.forcedSleep = false; // Zorg dat we niet in slaap blijven hangen
+
             config.tapCountDown = 0;
         }
     }
@@ -80,7 +85,7 @@ void App::handleTouchDimmer()
     // --- LOGICA VOOR OMLAAG / UIT ---
     if (currentStateDown == HIGH)
     { // Ingetikt houden
-        config.targetBrightness = max(config.targetBrightness - 2, 0);
+        config.targetBrightness = max(config.targetBrightness - 5, 0);
         delay(50); // Snelheid van dimmen
     }
 
@@ -97,30 +102,29 @@ void App::handleTouchDimmer()
         }
 
         config.lastTapUp = millis();
-        
     }
     if (currentStateUp == HIGH)
     { // Ingetikt houden
-        config.targetBrightness = min(config.targetBrightness + 2, 255);
+        config.targetBrightness = min(config.targetBrightness + 5, 255);
         delay(50); // Snelheid van dimmen
     }
 
-    if (currentData.stableBatVolt < 3.55f && !currentData.charging)
+    if (config.lowBatActive /*&& !currentData.isCharging*/)
     {
-        if (config.targetBrightness > 5)
+        if (config.targetBrightness > 51)
         {
-            config.targetBrightness = 5; // Forceer naar 5% "noodlicht"
-            u8g2.setContrast(1);         // Dim ook het scherm maximaal
+            config.targetBrightness = 51; // Forceer naar 20% "noodlicht"
+            u8g2.setContrast(1);          // Dim ook het scherm maximaal
         }
     }
 
     lastStateDown = currentStateDown;
     lastStateUp = currentStateUp;
     currentData.pwmPercentage = map(config.targetBrightness, 0, 255, 0, 100);
-    
 
-    if (currentData.pwmPercentage == 0 && config.uitgeschakeldTijdstip == 0) {
-        config.geforceerdeSlaap = true; // Markeer dat we in geforceerde slaap zijn
+    if (currentData.pwmPercentage == 0 && config.uitgeschakeldTijdstip == 0)
+    {
+        config.forcedSleep = true;               // Markeer dat we in geforceerde slaap zijn
         config.uitgeschakeldTijdstip = millis(); // Start de timer voor automatisch slapen als we op 0 zitten
 
         // Serial.println("[TOUCH:] Lamp uit, start slaap timer...");
@@ -141,15 +145,16 @@ void App::handleTouchDimmer()
 
 void App::checkSleep()
 {
-    if (currentData.pwmPercentage == 0 && !currentData.charging)
+    if (currentData.pwmPercentage == 0 /*&& !currentData.isCharging*/)
     {
         unsigned long verstrekenTijd = millis() - config.uitgeschakeldTijdstip;
         // config.DEBUG_STR = "V tijd: " + String(verstrekenTijd) + " ms";
 
         // Situatie A: Bewust uitgezet -> na 1 sec slapen
-        if (config.geforceerdeSlaap && verstrekenTijd > 1000 && verstrekenTijd < 900000)
+        if (config.forcedSleep && verstrekenTijd > 1000 && verstrekenTijd < 900000)
         {
-            if (config.sleepActive) {
+            if (config.sleepActive)
+            {
                 config.systemState = SLEEP;
                 return; // We zijn al in slaap, geen actie nodig
             }
@@ -166,16 +171,25 @@ void App::checkSleep()
     else
     {
         // Reset als de lamp weer aangaat
-        config.geforceerdeSlaap = false;
+        config.forcedSleep = false;
     }
 }
 
 void App::checkBatterySafety()
 {
+    config.lowBatActive = false;
     // Check of we kritiek laag zitten én niet aan de lader hangen
-    if (currentData.stableBatVolt < Settings::sleepThreshold && !currentData.charging)
+    if (currentData.stableBatVolt < Settings::SLEEP_THRESHOLD && !currentData.isCharging)
     { // Ga in echte Deep Sleep om de accu te redden
+        if (currentData.isCharging)
+        {
+            Serial.println("Batterij is laag maar aan het opladen, slaap overgeslagen.");
+            config.lowBatActive = false;
+            return; // Niet slapen als we aan het opladen zijn
+        }
+        config.lowBatActive = true;
         config.systemState = LOW_BATTERY;
+        delay(5000); // Laat de waarschuwing 5 seconden zien voordat we echt gaan slapen
         App::startDeepSleep();
     }
 }
@@ -183,14 +197,12 @@ void App::checkBatterySafety()
 void App::startSleep()
 {
     Serial.println("Start slaapproces...");
-    // if (!config.otaActive)
-    // { // Voorkom slapen tijdens OTA
-    //     Serial.println("Slaap poging geblokkeerd tijdens OTA!");
-    //     return;
-    // }
-    // App::drawSleepState();          // Toon slaapstatus op het scherm
-    // App::stopWiFi();                // Zorg dat WiFi uit is voor deep sleep
-    config.geforceerdeSlaap = true; // Markeer dat we in geforceerde slaap zijn
+    if (config.otaActive)
+    { // Voorkom slapen tijdens OTA
+        Serial.println("Slaap poging geblokkeerd tijdens OTA!");
+        return;
+    }
+    config.forcedSleep = true; 
     config.systemState = SLEEP;
 }
 
@@ -201,7 +213,7 @@ void App::startDeepSleep()
     {
         esp_deep_sleep_enable_gpio_wakeup(1 << Settings::TOUCH_PIN_UP, ESP_GPIO_WAKEUP_GPIO_HIGH);
         u8g2.begin();
-        u8g2.setPowerSave(1);       // OLED fysiek in slaap
-        esp_deep_sleep_start();     // Meteen weer terug in slaap
+        u8g2.setPowerSave(1);   // OLED fysiek in slaap
+        esp_deep_sleep_start(); // Meteen weer terug in slaap
     }
 }

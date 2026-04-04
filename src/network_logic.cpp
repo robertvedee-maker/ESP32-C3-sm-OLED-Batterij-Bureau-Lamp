@@ -6,8 +6,9 @@
 
 void App::setupWiFi(const char *ssid, const char *password)
 {
-    WiFi.begin(ssid, password);
     WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    WiFi.begin(ssid, password);
+
     unsigned long startAttemptTime = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - startAttemptTime < 15000)
     {
@@ -25,13 +26,17 @@ void App::setupOTA(const char *hostname)
     ArduinoOTA.setHostname(hostname);
 
     ArduinoOTA.onStart([]()
-        { config.systemState = OTA_START_SCHERM; 
-        App::drawDisplay(nullptr, 0);}
+        { 
+            config.systemState = OTA_START_SCHERM; 
+            App::drawDisplay(nullptr, 0);
+        }
     );
 
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total)
-        { config.systemState = OTA_PROGRESS_SCHERM; 
-        App::drawDisplay(nullptr, 0);}
+        {
+            config.systemState = OTA_PROGRESS_SCHERM; 
+            config.otaProgress = (progress / (total / 100));
+            App::drawDisplay(nullptr, 0);}
     );
     ArduinoOTA.onEnd([]()
         { config.otaActive = false;}

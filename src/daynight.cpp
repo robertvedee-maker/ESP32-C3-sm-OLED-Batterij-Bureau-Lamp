@@ -4,15 +4,16 @@
 
 #include "app_actions.h"
 
-
-// double latitude = SECRET_LAT;
-// double longitude = SECRET_LON;
-
 void App::manageBrightness()
 {
     struct tm timeinfo;
-    if (!getLocalTime(&timeinfo))
+    if (!getLocalTime(&timeinfo)) // Veiligheidscheck: als we geen geldige tijd kunnen krijgen, doen we geen poging tot het aanpassen van de helderheid
+    {
+        config.isValidDateTime = false;
         return;
+    }
+
+    config.isValidDateTime = true;
 
     time_t now = time(nullptr);
     double transit, sunrise, sunset;
@@ -31,13 +32,21 @@ void App::manageBrightness()
     double sunset_local = sunset + utcOffset;
 
     // Pas het contrast aan op basis van de zon
-    if (currentHour > sunrise_local && currentHour < sunset_local) {
+    if (currentHour > sunrise_local && currentHour < sunset_local)
+    {
         u8g2.setContrast(config.dayBrightness); // Overdag fel
         config.isNightMode = false;
-    } else {
+    }
+    else
+    {
         u8g2.setContrast(config.nightBrightness); // 's Nachts gedimd
         config.isNightMode = true;
     }
+
+    if (config.lowBatActive || config.sleepActive)
+    {
+        u8g2.setContrast(1); // Bij laag batterij of slaapmodus, altijd gedimd
+    }
+
     // Serial.printf("Zonsopgang (lokaal): %.2f, Zonsondergang (lokaal): %.2f, Huidige tijd: %.2f\n", sunrise_local, sunset_local, currentHour);
-    
 }

@@ -43,14 +43,14 @@ void App::drawOTAStart()
     u8g2.drawStr(ALIGN_CENTER(Msg.c_str()), ALIGN_V_CENTER(), Msg.c_str());
 }
 
-void App::drawOTAUpdate(unsigned int progress, unsigned int total)
+void App::drawOTAUpdate()
 {
     u8g2.setFont(config.defaultFont);
     String Msg = "- OTA UPDATE -";
     u8g2.drawStr(ALIGN_CENTER(Msg.c_str()), ALIGN_V_CENTER() - 10, Msg.c_str());
 
-    unsigned int width = (progress / (total / 100));
-    u8g2.drawBox(14, ALIGN_V_CENTER() + 5, width, 5);
+    uint8_t barWidth = map(config.otaProgress, 0, 100, 0, 104);
+    u8g2.drawBox(14, ALIGN_V_CENTER() + 5, barWidth, 5);
 }
 
 void App::drawNetworkInfo()
@@ -71,8 +71,7 @@ void App::drawNetworkInfo()
 void App::drawDashboard(struct tm *timeInfo, time_t now)
 {
     // --- 1. Bovenste balk: Iconen & Datum ---
-    bool timeValid = (now > 1735689600); // Controleer of de tijd geldig is (na 1 januari 2025)
-    long ntpIcon = timeValid ? 57367 : 57368;
+    long ntpIcon = config.isValidDateTime ? 57368 : 57367;
     long rssiIcon = 57949; // map(WiFi.RSSI(), -90, -30, 57949, 57953); // nog toevoegen wifi off 57879 en OTA 58003
     if (config.otaActive)
     {
@@ -96,20 +95,20 @@ void App::drawDashboard(struct tm *timeInfo, time_t now)
     u8g2.drawGlyph(14, 8, rssiIcon);
     u8g2.drawGlyph(28, 8, currentData.batteryIcon);
 
-    if (currentData.stableBatVolt < 3.95f /*3.65f*/ && !currentData.charging)
+    if (currentData.stableBatVolt < 3.95f /*3.65f*/ && !currentData.isCharging)
     {
         if ((millis() / 500) % 2)
         { // Knipperen elke 500ms
             u8g2.drawGlyph(42, 8, 57871 /*57409*/);
         }
     }
-    if (currentData.stableBatVolt > 4.5)
+    if (config.USBActive)
     { // Verbonden via USB met een computer.
         u8g2.drawGlyph(42, 8, 57816);
     }
 
     // Datum (Rechtsboven)
-    u8g2.setFont(u8g2_font_spleen5x8_mr);
+    u8g2.setFont(config.defaultFont);
     u8g2.drawStr(ALIGN_RIGHT(config.currentShortDateStr.c_str()), 8, config.currentShortDateStr.c_str());
 
     // char batVoltStr[10];
@@ -122,7 +121,7 @@ void App::drawDashboard(struct tm *timeInfo, time_t now)
     }
 
 
-    u8g2.setFont(u8g2_font_spleen6x12_mr);
+    u8g2.setFont(config.defaultFont);
     u8g2.drawStr(ALIGN_RIGHT(config.currentTimeStr.c_str()), 60, config.currentTimeStr.c_str());
 
     // if (currentData.isValid)
@@ -141,7 +140,7 @@ void App::drawDashboard(struct tm *timeInfo, time_t now)
 
 void App::drawScreensaver()
 {
-    config.geforceerdeSlaap = true; // Markeer dat we in geforceerde slaap zijn
+    config.forcedSleep = true; // Markeer dat we in geforceerde slaap zijn
     static unsigned long lastMove = 0;
     static int x = 30; // Startpositie X
     static int y = 40; // Startpositie Y
@@ -168,7 +167,7 @@ void App::drawScreensaver()
 
 void App::drawSleepState()
 {
-    config.geforceerdeSlaap = true; // Markeer dat we in geforceerde slaap zijn
+    config.forcedSleep = true; // Markeer dat we in geforceerde slaap zijn
     // u8g2.setContrast(1);            // Minimaal verbruik
     u8g2.setFont(config.defaultFont);
     String sleepMsg = "Zzz...";
@@ -180,7 +179,7 @@ void App::drawBatterySafety()
 { // Toon nog één keer een waarschuwing op het scherm
     u8g2.setContrast(1);
     u8g2.setFont(config.defaultFont);
-    int yPos = ALIGN_V_CENTER() - 10;
+    int yPos = ALIGN_V_CENTER() - (0.5 * (u8g2.getMaxCharHeight() + 2));
     String warningMsg = "BATTERIJ LEEG!";
     u8g2.drawStr(ALIGN_CENTER(warningMsg.c_str()), yPos, warningMsg.c_str());
     yPos += u8g2.getMaxCharHeight() + 2;
@@ -214,7 +213,7 @@ void App::drawDisplay(struct tm *timeInfo, time_t now)
         App::drawOTAStart(); // 5
         break;
     case OTA_PROGRESS_SCHERM:
-        App::drawOTAUpdate(0, 100); // 6 (progress nog niet bekend bij start, dus begin met 0%)
+        App::drawOTAUpdate(); // 6 (progress nog niet bekend bij start, dus begin met 0%)
         break;
     case SLEEP:
         App::drawSleepState(); // 7

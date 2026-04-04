@@ -14,6 +14,7 @@
 #include <DallasTemperature.h>
 #include <driver/touch_pad.h> // Voor touch dimmer
 #include "driver/ledc.h"
+#include "soc/usb_serial_jtag_reg.h"
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include <ESPmDNS.h>
@@ -29,18 +30,20 @@ extern DisplayType u8g2;
 
 namespace App
 {
+    bool isUsbConnected();
     float getStableVoltage();
     long getBatteryIcon(float voltage);
 
     void checkSleep();
     void checkBatterySafety();
+
     void drawBatterySafety();
     void drawBusy();
     void drawDisplay(struct tm *timeInfo, time_t now);
     void drawDashboard(struct tm *timeInfo, time_t now);
     void drawNetworkInfo();
     void drawOTAStart();
-    void drawOTAUpdate(unsigned int progress, unsigned int total);
+    void drawOTAUpdate();
     void drawScreensaver();
     void drawSleepState();
     void drawStart();

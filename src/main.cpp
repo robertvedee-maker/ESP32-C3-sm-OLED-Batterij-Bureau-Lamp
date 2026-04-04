@@ -20,6 +20,8 @@ void setup()
     pinMode(Settings::TOUCH_PIN_UP, INPUT);
     pinMode(Settings::TOUCH_PIN_DOWN, INPUT);
     pinMode(Settings::DEEP_SLEEP_PIN, INPUT_PULLUP);
+    pinMode(Settings::CHARGE_PIN, INPUT_PULLUP);
+    pinMode(Settings::STBY_PIN, INPUT_PULLUP);
 
 
     App::startDeepSleep(); // Controleer direct bij boot of we in slaap moeten vallen (schakelaar op 'uit')
@@ -89,6 +91,7 @@ void loop()
     }
 
     App::handleTouchDimmer();
+    App::checkBatterySafety();
 
     App::checkSleep();
     App::startDeepSleep();
@@ -105,7 +108,7 @@ void loop()
     // Tijd en dag/nacht logica (elke minuut)
     unsigned long currentMillis = millis();
     static unsigned long lastDisplayUpdate = 0;
-    if (currentMillis - lastDisplayUpdate >= 500 && config.geforceerdeSlaap == false)
+    if (currentMillis - lastDisplayUpdate >= 500 && config.forcedSleep == false)
     {
         lastDisplayUpdate = currentMillis;
 
